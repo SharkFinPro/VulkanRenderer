@@ -392,11 +392,12 @@ namespace vke {
   {
     m_rigVisibility.clear();
 
-    // Mirrors and glass send rays anywhere, and a surface's palette may hold mirrors
-    const bool bendsRays = rayTraced && (m_tracedSummary.hasAny(s_traceReflective | s_traceRefractive) ||
-                                         !m_volumeSurfacesToRender.empty());
-
-    if (m_displacesRigs || bendsRays)
+    if (showsRigsAnywhere({
+      .displacesRigs = m_displacesRigs,
+      .rayTraced = rayTraced,
+      .bendsRays = m_tracedSummary.hasAny(s_traceReflective | s_traceRefractive),
+      .volumeSurfaces = !m_volumeSurfacesToRender.empty()
+    }))
     {
       m_rigVisibility.showAll();
       return;
@@ -404,7 +405,12 @@ namespace vke {
 
     for (const RenderInfo& view : views)
     {
-      m_rigVisibility.addView(Frustum::fromViewProjection(view.getProjectionMatrix() * view.viewMatrix));
+      const glm::mat4 projection = view.getProjectionMatrix();
+
+      // A shadow ray is lifted off a coarse level by up to a quarter of half the view's height (LodError.glsl), and by
+      // about a pixel more for what the depth is off by (DeferredPosition.glsl)
+      const float lift = rayTraced ? 0.3f / std::abs(projection[1][1]) : 0.0f;
+      m_rigVisibility.addLiftedView(Frustum::fromViewProjection(projection * view.viewMatrix), view.nearPlane, lift);
     }
 
     if (rayTraced)
@@ -419,7 +425,7 @@ namespace vke {
 
   void Renderer3D::addTracedShadows(const LightingManager& lightingManager)
   {
-    // Shadow rays start on the surface, but for rounding
+    // For the rounding of a ray; how far off its surface it starts is in the views (gatherRigVisibility)
     constexpr float rounding = 1e-3f;
 
     for (const std::shared_ptr<Light>& light : lightingManager.getDirectionalLightsToRender())

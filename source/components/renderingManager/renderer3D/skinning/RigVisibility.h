@@ -5,6 +5,7 @@
 #include "utilities/Bounds.h"
 #include "utilities/Frustum.h"
 #include <glm/geometric.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <algorithm>
@@ -25,6 +26,31 @@ namespace vke {
 
     return bias.normalOffset + bias.constant + bias.slope * slide + filterRadius * std::sqrt(1.0f + slide * slide) +
            2.0f;
+  }
+
+  // Of a rig, in world space: the pose it took, and the one its vertices hold, which is what shadow maps and the TLAS
+  // have of it while it waits to be skinned
+  [[nodiscard]] inline AABB rigBounds(const AABB& pose,
+                                      const AABB& vertices,
+                                      const glm::mat4& model)
+  {
+    return transformAABB({ .min = glm::min(pose.min, vertices.min), .max = glm::max(pose.max, vertices.max) }, model);
+  }
+
+  struct RigScene {
+    // A pipeline draws a rig outside its bounds
+    bool displacesRigs = false;
+    bool rayTraced = false;
+    // Any traced object reflects or refracts, which sends rays anywhere
+    bool bendsRays = false;
+    // Their palettes may hold mirrors
+    bool volumeSurfaces = false;
+  };
+
+  // Whether the frame may show a rig wherever it is
+  [[nodiscard]] constexpr bool showsRigsAnywhere(const RigScene& scene)
+  {
+    return scene.displacesRigs || (scene.rayTraced && (scene.bendsRays || scene.volumeSurfaces));
   }
 
   // Tells the rigs that a frame can show, themselves or their shadows, from those that it cannot. It never takes one
@@ -58,6 +84,25 @@ namespace vke {
     {
       const std::array<glm::vec4, 6>& planes = frustum.getPlanes();
       m_views.push_back({ planes[0], planes[1], planes[2], planes[3] });
+    }
+
+    // A view whose shadow rays start off what it sees, by at most lift for each unit of depth. nearPlane is how far its
+    // near plane is from the camera.
+    void addLiftedView(const Frustum& frustum,
+                       const float nearPlane,
+                       const float lift)
+    {
+      addView(frustum);
+
+      // The start may be nearer than what is seen, by the lift too
+      const float slope = lift < 1.0f ? lift / (1.0f - lift) : std::numeric_limits<float>::infinity();
+      const glm::vec4 depth = frustum.getPlanes()[4] + glm::vec4(0.0f, 0.0f, 0.0f, nearPlane);
+
+      for (glm::vec4& plane : m_views.back())
+      {
+        plane += slope * depth;
+        plane /= glm::length(glm::vec3(plane));
+      }
     }
 
     // direction is the way it shines, and lookup how far a shadow lookup can be from its point in world units

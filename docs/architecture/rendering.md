@@ -847,7 +847,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   larger on each side. No view mask is looked at. A new way for a picture to show what is outside its view has to join
   `gatherRigVisibility`: lights with a shadow map count, or while rays are traced all that cast shadows, and everything
   is skinned with a mirror, glass or volume surface in a traced scene, with a rig drawn by a pipeline that displaces
-  vertices, and with more than 64 positional and directional lights that reach the views.
+  vertices, and with more than 64 positional and directional lights that reach the views. While rays are traced the
+  views are wider by how far a shadow ray can be lifted off a coarse level (`addLiftedView`).
 - `EngineConfig::Rendering::poseUpdateRate` and `RenderingManager::setPoseUpdateRate` (`PoseUpdateRate.h`) have rigs
   with a skin that look small take a pose only every few frames; off by default, when each takes every pose. The size is
   that of the whole rig in the view where it is largest, by the views of the frame before. Rigs take turns in the order
@@ -883,8 +884,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   | 2,000 | 42.0 | 14.8 | 11.6 |
 
   Characters that nothing shows cost little more than their pose on the CPU. Of 1,000, seen from their middle by a
-  camera that turns once around (`--count 1000 --turn --frames 960`), skinning takes 2.3 ms where all would take 4.8,
-  and the BLASes 5.9 instead of 12.3; without rays, where the sun's shadows show some more, skinning takes 2.7.
+  camera that turns once around (`--script --count 1000 --turn --frames 750`), skinning takes 2.2 ms where all would
+  take 4.9, and the BLASes 5.7 instead of 12.3; without rays (`--raster`), where the shadow maps' bias and filter make
+  the sun show some more, skinning takes 2.6.
 
 ## Texture transform
 

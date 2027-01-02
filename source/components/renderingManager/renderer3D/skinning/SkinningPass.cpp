@@ -194,11 +194,9 @@ namespace vke {
     }
 
     const RenderObject& skinned = *rig.m_parts.back();
-    AABB bounds = skinned.getModel()->getBounds();
-    bounds.expand(rig.m_skinnedBounds.min);
-    bounds.expand(rig.m_skinnedBounds.max);
 
-    return frame.visibility->shows(transformAABB(bounds, skinned.getModelMatrix()));
+    return frame.visibility->shows(
+      rigBounds(skinned.getModel()->getBounds(), rig.m_skinnedBounds, skinned.getModelMatrix()));
   }
 
   void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,

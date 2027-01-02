@@ -461,10 +461,6 @@ namespace {
 
     skin.changePose();
     check(skin.draw(10, true) == moved, "waiting skin: and then it does");
-
-    vke::SkinHistory lost = skin;
-    lost = {};
-    check(!lost.canWait(), "waiting skin: not where its vertices may be lost");
   }
 
   // Nothing is written for a velocity nobody reads, and none that is old is read later

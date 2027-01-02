@@ -2,6 +2,7 @@
 #include "components/renderingManager/renderer3D/skinning/RigVisibility.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec2.hpp>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -42,6 +43,23 @@ namespace {
 
     return visibility;
   }
+
+  class Random {
+  public:
+    float unit() { return m_unit(m_engine); }
+
+    glm::vec3 vector()
+    {
+      const float x = unit();
+      const float y = unit();
+
+      return { x, y, unit() };
+    }
+
+  private:
+    std::mt19937 m_engine { 7 };
+    std::uniform_real_distribution<float> m_unit { -1.0f, 1.0f };
+  };
 
   void testViews()
   {
@@ -122,6 +140,71 @@ namespace {
     check(visibility.shows(boxAt({ 0.0f, 0.0f, 40.0f })), "lamp: past that, everything may show");
   }
 
+  // The lamp is right of the view and the box further right, so only a shadow wider than it is far comes back
+  void testWideShadow()
+  {
+    const vke::AABB box = boxAt({ 42.0f, 0.0f, -20.0f }, 0.01f);
+
+    vke::RigVisibility visibility = ahead();
+    visibility.addPositionalLight({ 40.0f, 0.0f, -20.0f }, 0.0f, 0.1f);
+    check(!visibility.shows(box), "wide shadow: not with a narrow one");
+
+    visibility = ahead();
+    visibility.addPositionalLight({ 40.0f, 0.0f, -20.0f }, 0.0f, 0.5f);
+    check(visibility.shows(box), "wide shadow: with a wide one");
+  }
+
+  // Wherever a shadow ray starts that is lifted off a point of the view, a box there shows
+  void testLiftedView()
+  {
+    constexpr float lift = 0.2f;
+    Random random;
+    bool missed = false;
+
+    vke::RigVisibility visibility;
+    visibility.addLiftedView(look(glm::vec3(0.0f), { 0.0f, 0.0f, -1.0f }), 0.1f, lift);
+
+    for (int i = 0; i < 20000; ++i)
+    {
+      const float depth = 50.0f * (random.unit() + 1.0f) + 0.1f;
+      const float side = depth * std::tan(glm::radians(30.0f));
+      const glm::vec3 seen(1.6f * side * random.unit(), side * random.unit(), -depth);
+
+      missed = missed || !visibility.shows(boxAt(seen + lift * depth * glm::normalize(random.vector()), 1e-4f));
+    }
+
+    check(!missed, "lifted view: every start is in it");
+    check(!visibility.shows(boxAt({ 0.0f, 0.0f, 20.0f })), "lifted view: not what is behind");
+    check(!visibility.shows(boxAt({ 60.0f, 0.0f, -20.0f })), "lifted view: nor what is far beside");
+
+    visibility.clear();
+    visibility.addLiftedView(look(glm::vec3(0.0f), { 0.0f, 0.0f, -1.0f }), 0.1f, 1.0f);
+    check(visibility.shows(boxAt({ 0.0f, 0.0f, 20.0f })), "lifted view: as far as it is deep, anywhere");
+  }
+
+  void testRigBounds()
+  {
+    const glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -20.0f));
+    const vke::AABB ahead = boxAt(glm::vec3(0.0f));
+    const vke::AABB beside = boxAt({ 60.0f, 0.0f, 0.0f });
+    const vke::RigVisibility visibility = ::ahead();
+
+    check(visibility.shows(vke::rigBounds(ahead, beside, model)), "rig: its pose shows");
+    check(visibility.shows(vke::rigBounds(beside, ahead, model)), "rig: or its vertices do");
+    check(!visibility.shows(vke::rigBounds(beside, beside, model)), "rig: or neither");
+    check(!visibility.shows(vke::rigBounds(beside, {}, model)), "rig: nor with no vertices yet");
+  }
+
+  void testAnywhere()
+  {
+    check(!vke::showsRigsAnywhere({}), "anywhere: not by itself");
+    check(vke::showsRigsAnywhere({ .displacesRigs = true }), "anywhere: displaced");
+    check(!vke::showsRigsAnywhere({ .rayTraced = true }), "anywhere: not by rays that go straight");
+    check(vke::showsRigsAnywhere({ .rayTraced = true, .bendsRays = true }), "anywhere: in a mirror");
+    check(vke::showsRigsAnywhere({ .rayTraced = true, .volumeSurfaces = true }), "anywhere: in a surface's mirror");
+    check(!vke::showsRigsAnywhere({ .bendsRays = true, .volumeSurfaces = true }), "anywhere: not without rays");
+  }
+
   void testLookupReach()
   {
     check(vke::shadowLookupReach({ .constant = 0.0f, .slope = 0.0f, .normalOffset = 0.0f }, 0.0f) == 2.0f,
@@ -132,27 +215,11 @@ namespace {
 
   struct Scene {
     glm::mat4 viewProjection { 1.0f };
-    vke::AABB box;
+    glm::vec3 center { 0.0f };
+    float half = 0.0f;
     glm::vec3 light { 0.0f };
     float lookup = 0.0f;
     bool directional = false;
-  };
-
-  class Random {
-  public:
-    float unit() { return m_unit(m_engine); }
-
-    glm::vec3 vector()
-    {
-      const float x = unit();
-      const float y = unit();
-
-      return { x, y, unit() };
-    }
-
-  private:
-    std::mt19937 m_engine { 7 };
-    std::uniform_real_distribution<float> m_unit { -1.0f, 1.0f };
   };
 
   bool isInside(const glm::vec4& clip)
@@ -166,7 +233,7 @@ namespace {
   {
     for (int i = 0; i < 400; ++i)
     {
-      const glm::vec3 caster = scene.box.center() + 2.0f * random.vector();
+      const glm::vec3 caster = scene.center + scene.half * random.vector();
       const glm::vec3 ray = glm::normalize(scene.directional ? scene.light : caster - scene.light);
       const glm::vec3 found = caster + ray * (60.0f * (random.unit() + 1.0f));
       // As far from what it finds as the light allows
@@ -182,6 +249,7 @@ namespace {
     return false;
   }
 
+  // Half of the boxes are so small that the margin around them hides nothing
   void testNothingIsMissed()
   {
     Random random;
@@ -195,12 +263,12 @@ namespace {
       const glm::mat4 viewProjection = glm::perspective(glm::radians(50.0f), 1.5f, 0.1f, 60.0f) *
                                        glm::lookAt(glm::vec3(0.0f), random.vector() + glm::vec3(0.0f, 0.0f, 0.01f),
                                                    glm::vec3(0.0f, 1.0f, 0.0f));
-      const vke::AABB box = boxAt(40.0f * random.vector(), 2.0f);
       const Scene scene {
         .viewProjection = viewProjection,
-        .box = box,
+        .center = 40.0f * random.vector(),
+        .half = i % 4 < 2 ? 2.0f : 0.01f,
         .light = 40.0f * random.vector(),
-        .lookup = directional ? 1.5f : 0.05f,
+        .lookup = directional ? 5.0f : 0.3f,
         .directional = directional
       };
 
@@ -216,7 +284,7 @@ namespace {
         visibility.addPositionalLight(scene.light, 0.0f, scene.lookup);
       }
 
-      const bool shows = visibility.shows(box);
+      const bool shows = visibility.shows(boxAt(scene.center, scene.half));
       ++(shows ? shown : hidden);
 
       missed = missed || (!shows && findsShadow(scene, random));
@@ -234,6 +302,10 @@ int main()
   testUnknown();
   testDirectionalLight();
   testPositionalLight();
+  testWideShadow();
+  testLiftedView();
+  testRigBounds();
+  testAnywhere();
   testLookupReach();
   testNothingIsMissed();
 
