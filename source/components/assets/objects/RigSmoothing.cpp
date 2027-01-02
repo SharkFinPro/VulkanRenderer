@@ -560,4 +560,25 @@ namespace vke {
     return smoothed;
   }
 
+  SmoothedSkin smoothSkin(const RigSkin& skin)
+  {
+    if (skin.smoothingReach == 0.0f)
+    {
+      return {};
+    }
+
+    const std::span<const Vertex> vertices = skin.geometry->vertices;
+    const SmoothingMesh mesh = makeSmoothingMesh(vertices, skin.vertices, skin.geometry->indices);
+    const uint32_t passes = countSmoothingPasses(measureSmoothingStep(mesh, vertices), skin.smoothingReach);
+
+    if (passes == 0)
+    {
+      return {};
+    }
+
+    SmoothedSkin smoothed = makeSmoothedSkin(mesh, vertices, skin.vertices, passes);
+
+    return smoothed.parts.empty() ? SmoothedSkin {} : std::move(smoothed);
+  }
+
 } // namespace vke

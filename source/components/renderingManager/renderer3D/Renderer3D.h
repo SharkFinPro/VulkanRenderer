@@ -1033,8 +1033,10 @@ namespace vke {
     // is drawn in or can cast a shadow into needs, so that every pass and view draws the same triangles and the shadow
     // maps hold what the views show. What the GPU does not hold of a model is noted as needed, and drawn at the finest
     // level it does.
-    void selectLevels(std::span<const RenderInfo> views,
-                      ObjectData* entries);
+    void selectLevels(ObjectData* entries);
+
+    // The frame's views as the choice of levels sees them
+    void listLodCameras(std::span<const RenderInfo> views);
 
     // The renderer's side of chooseSlotLevels
     struct LevelPass;

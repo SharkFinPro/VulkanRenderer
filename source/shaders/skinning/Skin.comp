@@ -85,7 +85,7 @@ layout(push_constant) uniform PushConstants {
   ShapeDeltas shapeDeltas;
   ShapeWeights shapeWeights;
   uint vertexCount;
-  uint moved; // Whether posed holds the pose of the frame before
+  uint movedVertices; // How many, from the first on, posed holds in the pose of the frame before
   uint shaped; // Whether shape keys move vertices, without which the three buffers of them may be null
   uint smoothed; // Whether the mesh is smoothed, without which the three buffers after it may be null
   SmoothedVertices smoothedVertices;
@@ -172,7 +172,7 @@ void main()
     skinSmoothedVertex(point, shape, vertex);
   }
 
-  const vec3 motion = skinMotion(vertex.pos, posed.vertices[index].pos, moved != 0u);
+  const vec3 motion = skinMotion(vertex.pos, posed.vertices[index].pos, index < movedVertices);
   vertex.padding1 = motion.x;
   vertex.padding2 = motion.y;
   vertex.padding3 = vec2(motion.z, 0.0);

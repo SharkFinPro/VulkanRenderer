@@ -34,13 +34,20 @@ namespace vke {
       m_outdated = true;
     }
 
+    // The mesh has other triangles than the structure, which only a build gives it
+    void changeTriangles()
+    {
+      m_outdated = true;
+      m_built = false;
+    }
+
     [[nodiscard]] bool isOutdated() const
     {
       return m_outdated;
     }
 
     // What to record before rays are traced, after which the structure has the mesh's shape. rebuilds is how many more
-    // may be built again this frame; a first build is always made and does not count.
+    // may be built again this frame; a first build, also of other triangles, is always made and does not count.
     [[nodiscard]] Action update(size_t& rebuilds)
     {
       if (!m_outdated)

@@ -20,15 +20,17 @@ namespace vke {
     vk::DeviceAddress skin = 0;
     // A glm::mat4 for every joint (resolveSkinMatrices)
     vk::DeviceAddress joints = 0;
-    // Vertex each, written, and read before that if they moved
+    // Vertex each, written, and read before that where they moved
     vk::DeviceAddress posed = 0;
     // SkinShapes::firstDeltas, SkinShapes::deltas and a float for every shape; only read if shaped
     vk::DeviceAddress firstShapeDeltas = 0;
     vk::DeviceAddress shapeDeltas = 0;
     vk::DeviceAddress shapeWeights = 0;
+    // The first so many are written
     uint32_t vertexCount = 0;
-    // Whether posed holds the vertices of the frame before, from which each says how far it moved (SkinMotion.glsl)
-    vk::Bool32 moved = vk::False;
+    // Of how many, from the first on, posed holds the vertices of the frame before, from which each says how far it
+    // moved (SkinMotion.glsl)
+    uint32_t movedVertices = 0;
     // Whether shape keys move vertices before the joints do
     vk::Bool32 shaped = vk::False;
     // Whether the three below, of a SmoothedSkin (RigSmoothing.h), are there and followed

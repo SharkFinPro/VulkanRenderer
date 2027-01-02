@@ -88,6 +88,11 @@ namespace vke {
     m_enabled = enabled;
   }
 
+  bool ModelLodBuilder::isEnabled() const
+  {
+    return m_enabled;
+  }
+
   void ModelLodBuilder::update()
   {
     if (!m_builds.empty())

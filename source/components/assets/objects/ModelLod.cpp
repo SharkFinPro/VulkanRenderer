@@ -2,12 +2,15 @@
 #include "VertexSnap.h"
 #include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <meshoptimizer.h>
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace vke {
@@ -18,12 +21,21 @@ namespace vke {
     // the values below and those of VertexSnap.h count by themselves (modelLodVersion).
     constexpr uint64_t algorithmVersion = 1;
 
-    // A normal's three components, then the texture coordinate's two
+    // A normal's three components, then the texture coordinate's two, then the three of its place in each pose
     constexpr size_t attributeCount = 5;
-    using Attributes = std::array<float, attributeCount>;
+    constexpr size_t maxAttributeCount = attributeCount + 3 * s_maxLodPoses;
 
     // What a unit of each attribute weighs against a distance of the mesh's size (meshopt_simplifyWithAttributes)
-    constexpr Attributes attributeWeights { 0.5f, 0.5f, 0.5f, 1.0f, 1.0f };
+    constexpr std::array<float, attributeCount> attributeWeights { 0.5f, 0.5f, 0.5f, 1.0f, 1.0f };
+
+    // What a distance in a pose weighs against one at rest: less than 1, as what one pose shows of a bend others do too
+    constexpr float poseWeight = 0.7f;
+
+    // In shares of the mesh's size, for a mesh of triangles without an area
+    constexpr float leastArea = 1.0e-10f;
+
+    // About as many triangles meet at a vertex
+    constexpr float vertexTriangles = 6.0f;
 
     // A level keeps at most this share of the previous one's triangles, or it is not worth its memory
     constexpr double maxKeptShare = 0.75;
@@ -52,26 +64,79 @@ namespace vke {
       return std::isfinite(value) ? value : 0.0f;
     }
 
-    [[nodiscard]] std::vector<Attributes> gatherAttributes(const std::span<const Vertex> vertices)
-    {
-      std::vector<Attributes> attributes;
-      attributes.reserve(vertices.size());
-
-      for (const Vertex& vertex : vertices)
-      {
-        attributes.push_back({ finiteOrZero(vertex.normal.x), finiteOrZero(vertex.normal.y),
-                               finiteOrZero(vertex.normal.z), finiteOrZero(vertex.texCoord.x),
-                               finiteOrZero(vertex.texCoord.y) });
-      }
-
-      return attributes;
-    }
-
     struct Mesh {
       std::vector<glm::vec3> positions;
-      std::vector<Attributes> attributes;
+      // So many for each vertex
+      std::vector<float> attributes;
+      size_t attributeCount = 0;
       float size = 0.0f;
     };
+
+    // Places in poses are in shares of the mesh's size
+    void gatherAttributes(const std::span<const Vertex> vertices,
+                          const LodPoses& poses,
+                          Mesh& mesh)
+    {
+      const size_t poseCount = std::min(poses.size(), s_maxLodPoses);
+      mesh.attributeCount = attributeCount + 3 * poseCount;
+      mesh.attributes.reserve(vertices.size() * mesh.attributeCount);
+
+      for (size_t i = 0; i < vertices.size(); ++i)
+      {
+        const glm::vec3 normal = vertices[i].normal;
+        const glm::vec2 texCoord = vertices[i].texCoord;
+
+        for (const float value : { normal.x, normal.y, normal.z, texCoord.x, texCoord.y })
+        {
+          mesh.attributes.push_back(finiteOrZero(value));
+        }
+
+        for (size_t pose = 0; pose < poseCount; ++pose)
+        {
+          const glm::vec3 posed = poses[pose][i] / mesh.size;
+          mesh.attributes.insert(mesh.attributes.end(),
+                                 { finiteOrZero(posed.x), finiteOrZero(posed.y), finiteOrZero(posed.z) });
+        }
+      }
+    }
+
+    // Of the triangles half are smaller, by area in shares of the mesh's size
+    [[nodiscard]] float medianArea(const Mesh& mesh,
+                                   const std::span<const uint32_t> indices)
+    {
+      std::vector<float> areas;
+      areas.reserve(indices.size() / 3);
+
+      for (size_t i = 0; i < indices.size(); i += 3)
+      {
+        const glm::vec3 corner = mesh.positions[indices[i]];
+        const glm::vec3 normal = glm::cross((mesh.positions[indices[i + 1]] - corner) / mesh.size,
+                                            (mesh.positions[indices[i + 2]] - corner) / mesh.size);
+        areas.push_back(0.5f * glm::length(normal));
+      }
+
+      const auto middle = areas.begin() + static_cast<std::ptrdiff_t>(areas.size() / 2);
+      std::ranges::nth_element(areas, middle);
+
+      return *middle;
+    }
+
+    // The simplifier takes an attribute's difference times the root of the area of the triangles around the vertex.
+    // A difference of places is a distance without that.
+    [[nodiscard]] std::array<float, maxAttributeCount> weighAttributes(const Mesh& mesh,
+                                                                       const std::span<const uint32_t> indices)
+    {
+      std::array<float, maxAttributeCount> weights {};
+      std::ranges::copy(attributeWeights, weights.begin());
+
+      if (mesh.attributeCount > attributeCount)
+      {
+        std::fill(weights.begin() + attributeCount, weights.end(),
+                  poseWeight / std::sqrt(std::max(vertexTriangles * medianArea(mesh, indices), leastArea)));
+      }
+
+      return weights;
+    }
 
     // The mesh with equal vertices as one. Imported files give every triangle its own vertices, which would make each
     // edge a border the simplifier has to keep.
@@ -80,7 +145,7 @@ namespace vke {
     {
       const std::array<meshopt_Stream, 2> streams {{
         { mesh.positions.data(), sizeof(glm::vec3), sizeof(glm::vec3) },
-        { mesh.attributes.data(), sizeof(Attributes), sizeof(Attributes) }
+        { mesh.attributes.data(), mesh.attributeCount * sizeof(float), mesh.attributeCount * sizeof(float) }
       }};
 
       std::vector<uint32_t> welded(indices.size());
@@ -94,6 +159,8 @@ namespace vke {
     [[nodiscard]] float simplify(const Mesh& mesh,
                                  std::vector<uint32_t>& indices)
     {
+      const std::array<float, maxAttributeCount> weights = weighAttributes(mesh, indices);
+
       const size_t target = std::max(indices.size() / 3, s_minModelLodTriangles) / reduction * 3;
 
       std::vector<uint32_t> simplified(indices.size());
@@ -101,8 +168,8 @@ namespace vke {
 
       const size_t count = meshopt_simplifyWithAttributes(
         simplified.data(), indices.data(), indices.size(), &mesh.positions.front().x, mesh.positions.size(),
-        sizeof(glm::vec3), mesh.attributes.front().data(), sizeof(Attributes), attributeWeights.data(), attributeCount,
-        nullptr, target, maxRelativeError * mesh.size, simplifyOptions, &error);
+        sizeof(glm::vec3), mesh.attributes.data(), mesh.attributeCount * sizeof(float), weights.data(),
+        mesh.attributeCount, nullptr, target, maxRelativeError * mesh.size, simplifyOptions, &error);
 
       simplified.resize(count);
       indices = std::move(simplified);
@@ -157,7 +224,8 @@ namespace vke {
 
   ModelLods generateModelLods(const std::span<const Vertex> vertices,
                               const std::span<const uint32_t> indices,
-                              const CancellationToken& cancellation)
+                              const CancellationToken& cancellation,
+                              const LodPoses& poses)
   {
     ModelLods lods;
 
@@ -174,11 +242,8 @@ namespace vke {
       return lods;
     }
 
-    const Mesh mesh {
-      .positions = snapPositions(vertices, size * snapShare),
-      .attributes = gatherAttributes(vertices),
-      .size = size
-    };
+    Mesh mesh { .positions = snapPositions(vertices, size * snapShare), .size = size };
+    gatherAttributes(vertices, poses, mesh);
 
     appendLevels(mesh, weldIndices(mesh, indices), cancellation, lods);
 
@@ -195,7 +260,10 @@ namespace vke {
       hash.update(std::bit_cast<uint32_t>(weight));
     }
 
-    return hash.update(std::bit_cast<uint64_t>(maxKeptShare))
+    return hash.update(std::bit_cast<uint32_t>(poseWeight))
+      .update(std::bit_cast<uint32_t>(leastArea))
+      .update(std::bit_cast<uint32_t>(vertexTriangles))
+      .update(std::bit_cast<uint64_t>(maxKeptShare))
       .update(std::bit_cast<uint32_t>(maxRelativeError))
       .update(std::bit_cast<uint32_t>(snapShare))
       .update(std::bit_cast<uint64_t>(s_snapCellReaches))

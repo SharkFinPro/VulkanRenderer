@@ -140,7 +140,8 @@ namespace vke {
   } // namespace
 
   CacheKey modelLodCacheKey(const std::span<const Vertex> vertices,
-                            const std::span<const uint32_t> indices)
+                            const std::span<const uint32_t> indices,
+                            const LodPoses& poses)
   {
     // What the levels are made from, without the padding, which holds anything
     struct Used {
@@ -168,6 +169,11 @@ namespace vke {
     }
 
     hash.update(indices.data(), indices.size_bytes());
+
+    for (const std::vector<glm::vec3>& pose : poses)
+    {
+      hash.update(pose.data(), std::span(pose).size_bytes());
+    }
 
     return { .kind = CacheKind::modelLods, .name = hash.digest(), .stamp = modelLodVersion() };
   }
@@ -242,16 +248,17 @@ namespace vke {
                           const std::span<const uint32_t> indices,
                           DerivedDataCache* cache,
                           const CancellationToken& cancellation,
-                          const std::shared_ptr<CacheReceipt>& receipt)
+                          const std::shared_ptr<CacheReceipt>& receipt,
+                          const LodPoses& poses)
   {
     if (cache == nullptr || indices.size() / 3 < s_minCachedLodTriangles || cancellation.isCancelled())
     {
       finishReceipt(receipt, CacheReceipt::State::dropped);
 
-      return generateModelLods(vertices, indices, cancellation);
+      return generateModelLods(vertices, indices, cancellation, poses);
     }
 
-    const CacheKey key = modelLodCacheKey(vertices, indices);
+    const CacheKey key = modelLodCacheKey(vertices, indices, poses);
 
     if (std::optional<ModelLods> cached = readCachedLods(*cache, key, vertices.size(), indices.size()))
     {
@@ -260,7 +267,7 @@ namespace vke {
       return std::move(*cached);
     }
 
-    ModelLods lods = generateModelLods(vertices, indices, cancellation);
+    ModelLods lods = generateModelLods(vertices, indices, cancellation, poses);
 
     // One that was cancelled may lack levels
     if (!cancellation.isCancelled())

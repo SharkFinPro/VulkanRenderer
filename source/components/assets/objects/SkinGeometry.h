@@ -2,7 +2,10 @@
 #define VKE_SKINGEOMETRY_H
 
 #include "ModelBuffers.h"
+#include "ModelLevels.h"
+#include "ModelLod.h"
 #include "RiggedModelFile.h"
+#include "RigSmoothing.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -33,14 +36,17 @@ namespace vke {
   // skinning pass writes (SkinningPass).
   class SkinGeometry final : public DeviceObject {
   public:
-    // Uploads the skin, which requireRig takes, and waits for that
+    // Uploads the skin, which requireRig takes, and waits for that. lods are the coarser levels of its geometry, maybe
+    // none, and smoothed what smoothSkin made of it.
     SkinGeometry(const std::shared_ptr<LogicalDevice>& logicalDevice,
                  vk::CommandPool commandPool,
-                 RigSkin skin);
+                 RigSkin skin,
+                 SmoothedSkin smoothed,
+                 const ModelLods& lods);
 
     ~SkinGeometry() override;
 
-    // On the CPU, as the file has it
+    // On the CPU, with its vertices in the order of the levels (SkinLevels.h)
     [[nodiscard]] const RigSkin& getSkin() const;
 
     [[nodiscard]] std::span<const SkinJoint> getJoints() const;
@@ -49,8 +55,13 @@ namespace vke {
 
     [[nodiscard]] uint32_t getVertexCount() const;
 
-    [[nodiscard]] uint32_t getIndexCount() const;
+    // The skin itself, then its coarser levels: how many of the vertices, from the first on, each has
+    [[nodiscard]] std::span<const ModelLevel> getLevels() const;
 
+    // The squared errors of the coarser ones in the skin's units (LodSelection.h)
+    [[nodiscard]] std::span<const float> getLodErrorsSquared() const;
+
+    // Of all levels (firstPackedIndex)
     [[nodiscard]] vk::Buffer getIndices() const;
 
     // Device addresses, for the skinning shader
@@ -65,11 +76,12 @@ namespace vke {
 
     [[nodiscard]] const SkinSmoothing& getSmoothing() const;
 
-    // Of the triangles, for acceleration structures and hit shaders; 0 when ray tracing is unsupported
+    // Of all levels' triangles, for acceleration structures and hit shaders; 0 when ray tracing is unsupported
     [[nodiscard]] vk::DeviceAddress getIndexAddress() const;
 
-    // Of the acceleration structure of each posed copy; nothing when ray tracing is unsupported
-    [[nodiscard]] const RefitBlasSizes& getBlasSizes() const;
+    // Of the acceleration structure of each posed copy while it has that level, which is never larger than that of a
+    // finer one; nothing when ray tracing is unsupported
+    [[nodiscard]] const RefitBlasSizes& getBlasSizes(uint32_t level) const;
 
   protected:
     void destroyVulkanObjects() override;
@@ -98,7 +110,12 @@ namespace vke {
 
     RigSkin m_skin;
     GpuBuffers m_buffers;
-    RefitBlasSizes m_blasSizes;
+    std::vector<ModelLevel> m_levels;
+    std::vector<float> m_lodErrorsSquared;
+    // By level
+    std::vector<RefitBlasSizes> m_blasSizes;
+    // Of all levels, until they are uploaded
+    std::vector<uint32_t> m_indices;
     SkinSmoothing m_smoothing;
     // The arrays of the smoothing buffer one after another, until they are uploaded
     std::vector<std::byte> m_smoothingBytes;
@@ -106,7 +123,7 @@ namespace vke {
 
     void createBuffers();
 
-    void createSmoothing();
+    void createSmoothing(const SmoothedSkin& smoothed);
 
     void upload(vk::CommandPool commandPool) const;
   };

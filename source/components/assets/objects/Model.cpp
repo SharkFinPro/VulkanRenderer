@@ -100,7 +100,6 @@ namespace vke {
 
     ModelBuffers buffers;
     buffers.vertexCount = m_skin->getVertexCount();
-    buffers.indexCount = m_skin->getIndexCount();
 
     Buffers::createBuffer(
       m_logicalDevice,
@@ -117,12 +116,23 @@ namespace vke {
 
     if (rayTracing)
     {
-      buffers.indexAddress = m_skin->getIndexAddress();
-      buffers.blas = createRefitBlas(m_logicalDevice, m_skin->getBlasSizes());
+      buffers.blas = createRefitBlas(m_logicalDevice, m_skin->getBlasSizes(0));
     }
 
-    setLevels({ { .vertexCount = buffers.vertexCount, .indexCount = m_skin->getIndexCount() } });
+    setLevels({ m_skin->getLevels().begin(), m_skin->getLevels().end() });
     show(std::move(buffers), 0);
+    setPosedLevel(0);
+  }
+
+  void Model::setPosedLevel(const uint32_t level)
+  {
+    const ModelLevel& shown = m_levels[level];
+    const vk::DeviceAddress indices = m_skin->getIndexAddress();
+
+    m_finestLevel = level;
+    m_buffers.vertexCount = shown.vertexCount;
+    m_buffers.indexCount = shown.indexCount;
+    m_buffers.indexAddress = indices == 0 ? 0 : indices + m_firstIndices[level] * sizeof(uint32_t);
   }
 
   Model::~Model()

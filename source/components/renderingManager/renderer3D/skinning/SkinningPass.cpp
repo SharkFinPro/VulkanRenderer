@@ -111,6 +111,7 @@ namespace vke {
       {
         rig->m_skinLosses = m_submissions.getLosses();
         rig->m_skinHistory = {};
+        rig->m_posedVertices = {};
         rig->m_blasRefits = {};
       }
     }
@@ -184,6 +185,27 @@ namespace vke {
     }
   }
 
+  void SkinningPass::chooseLevel(RiggedObject& rig,
+                                 const Frame& frame)
+  {
+    const std::span<const float> errors = rig.m_skin->getLodErrorsSquared();
+
+    if (!frame.levelOfDetail.isEnabled() || errors.empty())
+    {
+      rig.setSkinLevel(0);
+
+      return;
+    }
+
+    const RenderObject& skinned = *rig.m_parts.back();
+    const glm::mat4 model = skinned.getModelMatrix();
+    const AABB bounds = transformAABB(skinned.getModel()->getBounds(), model);
+
+    // In every view, as its shadow and reflection can be where the rig is not drawn
+    rig.m_skinLod.allow(allowedLodErrorSquared(frame.cameras, bounds, true, [](size_t) { return true; }), frame.count);
+    rig.setSkinLevel(rig.m_skinLod.select(errors, largestScaleSquared(model), frame.levelOfDetail.finestLevel));
+  }
+
   void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
                                     const Frame& frame)
   {
@@ -197,19 +219,21 @@ namespace vke {
         continue;
       }
 
+      chooseLevel(*rig, frame);
+
       const SkinHistory::Write write = rig->m_skinHistory.draw(frame.count, frame.velocity);
 
-      if (write == SkinHistory::Write::none)
+      if (write != SkinHistory::Write::none)
       {
-        continue;
+        rig->setSkinMotion(write == SkinHistory::Write::moved);
       }
 
-      const bool moved = write == SkinHistory::Write::moved;
-      rig->setSkinMotion(moved);
+      const PosedVertices::Range vertices =
+        rig->m_posedVertices.write(write, rig->m_skin->getLevels()[rig->getSkinLevel()].vertexCount);
 
-      if (write != SkinHistory::Write::rest)
+      if (vertices.count > 0)
       {
-        m_changed.push_back({ .rig = rig.get(), .moved = moved });
+        m_changed.push_back({ .rig = rig.get(), .vertices = vertices });
         m_matrixCount += countMatrices(*rig);
       }
     }
@@ -223,7 +247,7 @@ namespace vke {
 
     size_t first = 0;
 
-    for (const auto [rig, moved] : m_changed)
+    for (const auto& [rig, vertices] : m_changed)
     {
       const SkinGeometry& skin = *rig->m_skin;
       const SkinSmoothing& smoothing = skin.getSmoothing();
@@ -243,8 +267,8 @@ namespace vke {
         .firstShapeDeltas = skin.getFirstShapeDeltasAddress(),
         .shapeDeltas = skin.getShapeDeltasAddress(),
         .shapeWeights = inputs.address + (first + jointCount) * sizeof(glm::mat4),
-        .vertexCount = skin.getVertexCount(),
-        .moved = moved ? vk::True : vk::False,
+        .vertexCount = vertices.count,
+        .movedVertices = vertices.moved,
         .shaped = shaped ? vk::True : vk::False,
         .smoothed = rig->m_smoothed && smoothing.isSmoothed ? vk::True : vk::False,
         .smoothedVertices = smoothing.vertices,
