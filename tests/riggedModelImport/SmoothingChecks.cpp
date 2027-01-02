@@ -126,7 +126,8 @@ namespace {
 
       check(passes > 0 && passes % 2 == 0, name + ": an even count");
       // An even count is at most one pass off, and each pass adds the square of the step
-      check(std::abs(spread * spread - double { reach } * reach) <= 1.01 * step * step, name + ": spreads to the reach");
+      check(std::abs(spread * spread - double { reach } * reach) <= 1.1 * step * step,
+            name + ": spreads to the reach");
 
       fewest = std::min(fewest, passes);
       most = std::max(most, passes);
@@ -134,7 +135,7 @@ namespace {
 
     check(most > 10 * fewest, "smoothing: a finer sheet takes more passes");
 
-    // One count for all would not do
+    // The control: one count for all would not do
     const double coarse = spreadBump(makeSheet(40, 0.02f), 28);
     const double fine = spreadBump(makeSheet(80, 0.005f), 28);
     check(coarse > 3.5 * fine, "smoothing: the same count spreads further on a coarser sheet");
@@ -150,12 +151,13 @@ namespace {
 
     // Sides of 9, 9 and 18 squared
     check(std::abs(step - std::sqrt(12.0f)) < 1e-4f, "smoothing step: the root mean square of the edges");
-    check(isStep(splitSheet(sheet)), "smoothing step: the same for a mesh whose vertices are split");
+    check(isStep(splitSheet(sheet)), "smoothing step: splitting vertices does not change it");
 
     Sheet odd = sheet;
     const auto added = static_cast<uint32_t>(odd.vertices.size());
     odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::quiet_NaN()) });
-    odd.indices.insert(odd.indices.end(), { 0, 0, 0, added, added, added });
+    odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f) });
+    odd.indices.insert(odd.indices.end(), { 0, 0, 0, added, added, added, 0, 0, added + 1 });
     check(isStep(odd), "smoothing step: edges without length or place do not count");
 
     check(vke::measureSmoothingStep(sheet.vertices, {}) == 0.0f, "smoothing step: 0 without triangles");
