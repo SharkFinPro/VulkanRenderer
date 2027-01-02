@@ -6,6 +6,7 @@
 #include <glm/vec3.hpp>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 // Smoothing for posed meshes. A pass would move every point to the mean of its neighbors, which spreads a joint's bend
@@ -101,8 +102,10 @@ namespace vke {
                                              std::span<const float> shapeLengths,
                                              std::span<const float> shapeWeights);
 
-  // As RigSkin::smoothingReach has it; without points where nothing is smoothed
-  [[nodiscard]] SmoothedSkin smoothSkin(const RigSkin& skin);
+  // As RigSkin::smoothingReach has it; without points where nothing is smoothed. Appends to warnings, unless null, what
+  // describeSplitShells (RigDefects.h) says of a skin that is.
+  [[nodiscard]] SmoothedSkin smoothSkin(const RigSkin& skin,
+                                        std::vector<std::string>* warnings = nullptr);
 
   // The skin after as many passes, for the vertices that the mesh was made of, or it throws std::invalid_argument. Where
   // the joints do not move apart it gives what the skin does.

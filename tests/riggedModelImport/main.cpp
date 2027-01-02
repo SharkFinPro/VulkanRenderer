@@ -233,6 +233,7 @@ int main()
     checkSkinShader();
     checkSkinLevels();
     checkSmoothing();
+    checkShells();
     checkSmoothingShader();
     checkSkinFiles(directory);
   }

@@ -75,7 +75,11 @@ destruction.
   to the mean of its neighbors, which spreads a bend by the root mean square of the edges' lengths
   (`measureSmoothingStep`) times the square root of the passes, so one count for all meshes would smooth a coarse one
   too far and a fine one too little. `countSmoothingPasses` takes the distance instead. One count serves a whole mesh,
-  so the reach is shorter where it is finer than on average and longer where it is coarser.
+  so the reach is shorter where it is finer than on average and longer where it is coarser. It does not join shells
+  that share no points, so `loadRiggedModel` warns where the open edges of two lie along each other as one surface's
+  would (`describeSplitShells`, `objects/RigDefects.h`). Closed shells, ones farther apart than a tenth of an edge,
+  layers such as cloth and its lining, and ones that follow other bones there are meant to be separate, and two edges
+  of one shell may be lips.
 - No pose runs a pass: each is a sum, so `makeSmoothedSkin` runs them once on the mesh at rest, for every joint by
   itself, and a smoothed point is a sum over the few joints near it. Most vertices have one joint near and stay as they
   are. What the passes take from the shape at rest is an offset, to be turned with the point's joints. `SkinGeometry`
