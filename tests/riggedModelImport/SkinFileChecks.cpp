@@ -196,6 +196,10 @@ namespace {
     refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.vertices.pop_back(); });
     refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.geometry = nullptr; });
     refused("a joint's bone is out of range", [](vke::RigSkin& skin) { skin.joints.back().bone = 200; });
+    refused("a joint's inverse bind matrix is not finite",
+            [](vke::RigSkin& skin) { skin.joints.back().inverseBind[3][1] = std::numeric_limits<float>::infinity(); });
+    refused("a joint has no bounds around the vertices it moves",
+            [](vke::RigSkin& skin) { skin.joints.front().bounds = {}; });
     // Of no weight, and read by the shader all the same
     refused("a vertex names a joint the skin does not have",
             [](vke::RigSkin& skin) { skin.vertices.front().joints[3] = 2; });

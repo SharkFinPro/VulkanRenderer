@@ -59,9 +59,13 @@ namespace vke {
     // Those to skin this frame, each once
     std::vector<Change> m_changed;
 
-    // Lists the rigs whose vertices are to be written and returns how many joints they have
-    [[nodiscard]] size_t collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                        const Frame& frame);
+    // How many joints the rigs whose vertices are to be written have at most
+    [[nodiscard]] static size_t countPendingJoints(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                                   bool velocity);
+
+    // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
+    void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                        const Frame& frame);
 
     void reserve(JointMatrices& matrices,
                  size_t count) const;

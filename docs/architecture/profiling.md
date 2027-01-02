@@ -64,16 +64,17 @@ Span names are not copied: pass string literals.
 A GPU span is a pair of timestamp queries written into a command buffer: `GpuProfileScope(commandBuffer, name)` around
 the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
 profiler; buffers without one record no timestamps). The scope also labels its commands as a `VK_EXT_debug_utils`
-region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
-per command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
-(raster only; one Point light shadow map per cube, all six faces, then one Spot light shadow map per map drawn), Ray
-tracing setup (Foliage, Acceleration structures, with Static shadow BLAS in it in the frames that rebuild it), Light
-tiles (only for views reading them), one View per rendered view (Particle sort, Directional shadow maps (raster only),
-Mouse picking, Outline mask, Ray tracing (Trace), Velocity (a view that wants velocity and has no G-buffer), G-buffer
-(only for a view with one), Scene (Deferred lighting for a deferred view; without fog also Particles and Overlays),
-Velocity (a view with a G-buffer), Fog and Fogged scene (only for a view with fog: its compute passes, then Fog apply,
-Particles and Overlays), Post (Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or
-Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
+region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one per
+command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Skinning (only
+in a frame that skins [a rig](rendering.md#skinned-rigs)), Shadow maps (raster only; one Point light shadow map per
+cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup (Foliage, Acceleration
+structures, with Static shadow BLAS in it in the frames that rebuild it), Light tiles (only for views reading them),
+one View per rendered view (Particle sort, Directional shadow maps (raster only), Mouse picking, Outline mask, Ray
+tracing (Trace), Velocity (a view that wants velocity and has no G-buffer), G-buffer (only for a view with one), Scene
+(Deferred lighting for a deferred view; without fog also Particles and Overlays), Velocity (a view with a G-buffer),
+Fog and Fogged scene (only for a view with fog: its compute passes, then Fog apply, Particles and Overlays), Post
+(Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or
+Light tile debug in its place)) and ImGui.
 
 - Spans go into the frame's list (`SpanList` in `TimingSpans.h`), or into their command buffer's own when it is a
   `SecondaryCommandBuffer`, which [other threads](rendering.md#recording-views-on-several-threads) may be recording.

@@ -825,8 +825,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   only, as in other models they hold anything.
 - `SkinHistory` (`utilities/`, headless test `velocity`) tells when to write. A rig that was not drawn the frame before
   did not move. One that stops is written once more, to say so, in the first frame in which a view writes velocity.
-- Rays pass a skinned mesh: a traced view shows one where the G-buffer finds its first surfaces, without its shadow or
-  reflection.
+- Rays pass a skinned mesh, as it has no BLAS: a traced view shows one only while the G-buffer finds its first surfaces
+  ([when](#ray-query-shading)), without its shadow or reflection, and otherwise not at all.
 
 ## Texture transform
 

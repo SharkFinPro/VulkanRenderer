@@ -33,7 +33,7 @@ namespace vke {
   SkinGeometry::SkinGeometry(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              const vk::CommandPool commandPool,
                              RigSkin skin)
-    : DeviceObject(logicalDevice, ResourceKind::model),
+    : DeviceObject(logicalDevice),
       m_skin(std::move(skin))
   {
     createBuffers();
@@ -98,7 +98,8 @@ namespace vke {
                           staging, stagingMemory);
 
     auto* mapped = static_cast<std::byte*>(stagingMemory.map());
-    const auto commandBuffer = SingleUseCommandBuffer(m_logicalDevice, commandPool, m_logicalDevice->getGraphicsQueue());
+    const auto commandBuffer = SingleUseCommandBuffer(m_logicalDevice, commandPool,
+                                                      m_logicalDevice->getGraphicsQueue());
 
     commandBuffer.record([&] {
       vk::DeviceSize offset = 0;

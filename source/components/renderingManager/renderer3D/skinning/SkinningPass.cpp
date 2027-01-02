@@ -37,7 +37,18 @@ namespace vke {
                             const std::span<const std::shared_ptr<RiggedObject>> rigs,
                             const Frame& frame)
   {
-    const size_t jointCount = collectChanged(rigs, frame);
+    const size_t jointCount = countPendingJoints(rigs, frame.velocity);
+
+    // May run out of memory, and then the rigs are still to be skinned
+    JointMatrices& matrices = m_jointMatrices[frame.index];
+
+    if (jointCount > 0)
+    {
+      reserve(matrices, jointCount);
+    }
+
+    // Also with nothing to skin, as it counts the rigs as drawn
+    collectChanged(rigs, frame);
 
     if (m_changed.empty())
     {
@@ -45,9 +56,6 @@ namespace vke {
     }
 
     const GpuProfileScope scope(commandBuffer, "Skinning");
-
-    JointMatrices& matrices = m_jointMatrices[frame.index];
-    reserve(matrices, jointCount);
 
     // Each rig has one set of vertices for all frames in flight: what earlier ones drew of them is done on this queue
     // before they are written again. What they hold is read for how far they move.
@@ -68,11 +76,23 @@ namespace vke {
     });
   }
 
-  size_t SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                      const Frame& frame)
+  size_t SkinningPass::countPendingJoints(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                          const bool velocity)
+  {
+    size_t count = 0;
+
+    for (const std::shared_ptr<RiggedObject>& rig : rigs)
+    {
+      count += rig->m_skin && rig->m_skinHistory.isPending(velocity) ? rig->m_skin->getJoints().size() : 0;
+    }
+
+    return count;
+  }
+
+  void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                    const Frame& frame)
   {
     m_changed.clear();
-    size_t jointCount = 0;
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
@@ -86,11 +106,8 @@ namespace vke {
       if (write != SkinHistory::Write::none)
       {
         m_changed.push_back({ .rig = rig.get(), .moved = write == SkinHistory::Write::moved });
-        jointCount += rig->m_skin->getJoints().size();
       }
     }
-
-    return jointCount;
   }
 
   void SkinningPass::skinChanged(const CommandBuffer& commandBuffer,

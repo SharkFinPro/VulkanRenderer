@@ -426,6 +426,7 @@ namespace {
     using enum vke::SkinHistory::Write;
 
     vke::SkinHistory skin;
+    check(skin.isPending(false), "skin: new, it is to be written");
     check(skin.draw(5, true) == still, "skin: first drawn, it did not move");
     check(skin.draw(5, true) == none, "skin: written once a frame");
     check(skin.draw(6, true) == none, "skin: nothing to write in the same pose");
@@ -454,6 +455,7 @@ namespace {
 
     skin.changePose();
     check(skin.draw(2, false) == moved, "unread skin: a new pose");
+    check(!skin.isPending(false) && skin.isPending(true), "unread skin: its motion is pending for who reads it");
     check(skin.draw(3, false) == none && skin.draw(4, false) == none, "unread skin: free where it stops");
     check(skin.draw(5, true) == still, "unread skin: once read, it is at rest");
     check(skin.draw(6, true) == none, "unread skin: written once for that");

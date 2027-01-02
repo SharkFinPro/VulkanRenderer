@@ -679,7 +679,7 @@ namespace {
     runFrames(renderer, *view, scene, options, picks, report);
 
     const bool picksPassed = !options.pick || printPicks(scene, picks);
-    const bool framesPassed = options.frames == 0 || report.print();
+    const bool framesPassed = options.frames == 0 || report.print(options.skin && !options.still);
 
     return picksPassed && framesPassed;
   }

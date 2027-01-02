@@ -25,6 +25,12 @@ namespace vke {
       m_outdated = true;
     }
 
+    // Whether the next draw of another frame writes the vertices
+    [[nodiscard]] bool isPending(const bool velocity) const
+    {
+      return m_outdated || (m_moved && velocity);
+    }
+
     // What to do with the vertices of a mesh that is drawn in frame, which the caller counts and which only ever grows.
     // For a later draw in the same frame that is nothing. velocity is whether anything reads how far they moved.
     [[nodiscard]] Write draw(const uint64_t frame,

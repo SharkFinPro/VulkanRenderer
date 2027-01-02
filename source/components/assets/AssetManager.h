@@ -253,12 +253,14 @@ namespace vke {
                                                                  const std::shared_ptr<Model>& model);
 
     // Uploads each part of a file readRiggedModelFile read as a model of its own, with its levels of detail and
-    // streaming as any model's. Throws std::invalid_argument for a rig without bones or parts, with more than
-    // maxRigBones bones, a parent that is not below its bone, a rest that is not finite, a part of no bone or of another
-    // part's, or one without geometry createModel would take. The parts' bounds and texture density are taken as they
-    // are, so whoever changes a part's geometry measures it again (measureModelGeometry). Nor can such a part be read
-    // from the file again, or one whose bone a changed rest mirrors: once the CPU let go of it and the derived data
-    // cache lost it, its levels stay as they are (ResidentLevelsStatus::sourceFailed).
+    // streaming as any model's, and its skin, which has neither. Throws std::invalid_argument for a rig without bones,
+    // one without parts and skin, with more than maxRigBones bones, a parent that is not below its bone, a rest that
+    // is not finite, a part of no bone or of another part's, or a part or skin without geometry createModel would
+    // take; and for a skin that requireRig (RigPose.h) refuses, as for vertices of joints it does not have. The parts'
+    // bounds and texture density are taken as they are, so whoever changes a part's geometry measures it again
+    // (measureModelGeometry). Nor can such a part be read from the file again, or one whose bone a changed rest
+    // mirrors: once the CPU let go of it and the derived data cache lost it, its levels stay as they are
+    // (ResidentLevelsStatus::sourceFailed).
     // The file's warnings are said on std::cerr: clear them first to handle them some other way.
     [[nodiscard]] std::shared_ptr<RiggedModel> loadRiggedModel(RiggedModelFile file);
 
